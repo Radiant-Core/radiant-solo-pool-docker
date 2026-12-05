@@ -16,3 +16,14 @@
 .setting input[type="text"]:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 1px; }
 #problem { margin: 0; }
 .pool-mark { border-radius: 10px; }
+
+/* The banner sits behind the connect card on wider screens, with the text on its dark left
+   side; on a phone the text would run into the pickaxes, so the card stays plain there */
+.connect-banner { display: none; }
+@media (min-width: 64rem) {
+  .connect { position: relative; isolation: isolate; overflow: hidden; aspect-ratio: 12 / 5; display: flex; flex-direction: column; justify-content: center; padding: 32px 36px; background: #000; }
+  .connect > :not(.connect-banner) { max-width: min(50%, 34rem); }
+  .connect h2 { font-size: 22px; margin-bottom: 6px; }
+  .connect::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, rgb(0 0 0 / 0.75), rgb(0 0 0 / 0.35) 45%, transparent 60%); }
+  .connect-banner { display: block; position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; object-fit: cover; object-position: right center; }
+}
