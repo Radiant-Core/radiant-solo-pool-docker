@@ -1,0 +1,177 @@
+"""Unit tests: python -m unittest discover -s tests (needs aiohttp installed)."""
+import asyncio
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from rxdpool import consensus as c  # noqa: E402
+from rxdpool.settings import Settings  # noqa: E402
+from rxdpool.stats import Stats  # noqa: E402
+from rxdpool import stratum  # noqa: E402
+from rxdpool.stratum import Session, StratumError, StratumServer  # noqa: E402
+from rxdpool.template import Job, Templates  # noqa: E402
+
+
+def naive_root(leaves):
+    level = list(leaves)
+    while len(level) > 1:
+        if len(level) & 1:
+            level.append(level[-1])
+        level = [c.dsha256(level[i] + level[i + 1]) for i in range(0, len(level), 2)]
+    return level[0]
+
+
+class Consensus(unittest.TestCase):
+    def test_addresses(self):
+        # Well-known Bitcoin addresses; Radiant uses the same version bytes
+        p2pkh = c.address_script("1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2", "main")
+        self.assertEqual(p2pkh[:3], b"\x76\xa9\x14")
+        self.assertEqual(p2pkh[-2:], b"\x88\xac")
+        p2sh = c.address_script("3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy", "main")
+        self.assertEqual(p2sh.hex(), "a914b472a266d0bd89c13706a4132ccfb16f7c3b9fcb87")
+        for bad, net in [("mtfL4ypejP9kpoybKRgpnNkJHqu5BZC33t", "main"), ("1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN3", "main"),
+                         ("1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2", "regtest"), ("", "main"), ("0OIl", "main")]:
+            with self.assertRaises(ValueError):
+                c.address_script(bad, net)
+
+    def test_script_height(self):
+        self.assertEqual(c.script_height(1), b"\x51")
+        self.assertEqual(c.script_height(16), b"\x60")
+        self.assertEqual(c.script_height(17), b"\x01\x11")
+        self.assertEqual(c.script_height(111), b"\x01\x6f")  # as the node built it on regtest
+        self.assertEqual(c.script_height(128), b"\x02\x80\x00")
+        self.assertEqual(c.script_height(470312), bytes([3]) + (470312).to_bytes(3, "little"))
+
+    def test_merkle(self):
+        for n in range(0, 12):
+            txids = [c.dsha256(bytes([i])) for i in range(n)]
+            cb = c.dsha256(b"coinbase")
+            self.assertEqual(c.merkle_root(cb, c.merkle_branch(txids)), naive_root([cb] + txids), n)
+
+    def test_coinbase_limit(self):
+        c.coinbase_parts(470312, b"/radiant-solo/" + b"x" * 32 + b"/", 1, b"\x51")
+        with self.assertRaises(ValueError):
+            c.coinbase_parts(470312, b"x" * 90, 1, b"\x51")
+
+
+class FakeWriter:
+    def __init__(self):
+        self.lines = []
+
+    def write(self, b):
+        self.lines.append(b)
+
+    async def drain(self):
+        pass
+
+    def get_extra_info(self, _):
+        return ("127.0.0.1", 1)
+
+    def close(self):
+        pass
+
+
+class FakeRpc:
+    def __init__(self):
+        self.submitted = []
+
+    async def call(self, method, *params, timeout=30):
+        if method == "submitblock":
+            self.submitted.append(params[0])
+            return None
+        raise AssertionError(method)
+
+
+class Shares(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.settings = Settings(os.path.join(self.dir, "s.json"), 1.0)
+        self.stats = Stats(os.path.join(self.dir, "p.json"))
+        self.rpc = FakeRpc()
+        self.templates = Templates(self.rpc, self.settings)
+        self.pool = StratumServer(self.templates, self.stats, self.settings, "main", 1e-12)
+        self.addr = "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2"
+
+    def job(self, jid, ntime, target=1):
+        j = Job(id=jid, height=470312, prev_hash="00" * 32, version=0x20000000, bits="1d00ffff", target=target,
+                ntime=ntime, value=5000000000, tag=b"/t/", txs=[], branch=[], clean=True)
+        self.templates.jobs[jid] = j
+        self.templates.current = j
+        return j
+
+    def session(self):
+        s = Session(self.pool, None, FakeWriter(), bytes.fromhex("00000001"))
+        asyncio.run(s.authorize(self.addr + ".rig", "d=1e-12"))
+        return s
+
+    def find_nonce(self, s, job, ntime, min_diff):
+        for n in range(1 << 20):
+            nonce_le = n.to_bytes(4, "little")
+            *_, diff = s._check(job, bytes(4), ntime, nonce_le, job.version)
+            if diff >= min_diff:
+                return nonce_le[::-1].hex(), diff
+        raise AssertionError("no nonce")
+
+    def test_bad_address(self):
+        s = Session(self.pool, None, FakeWriter(), b"\0\0\0\1")
+        with self.assertRaises(StratumError) as e:
+            asyncio.run(s.authorize("not-an-address.rig", "x"))
+        self.assertEqual(e.exception.code, 24)
+
+    def test_unknown_job_and_duplicate(self):
+        s = self.session()
+        with self.assertRaises(StratumError) as e:
+            asyncio.run(s.submit("w", "ff", "00000000", "5f5e1000", "00000000"))
+        self.assertEqual(e.exception.code, 21)
+        j = self.job("1", 0x5F5E1000)
+        nonce, _ = self.find_nonce(s, j, j.ntime, 1e-12)
+        self.assertTrue(asyncio.run(s.submit("w", "1", "00000000", "5f5e1000", nonce)))
+        self.assertTrue(asyncio.run(s.submit("w", "1", "00000000", "5f5e1000", nonce)))
+        self.assertEqual(s.worker.accepted, 1)
+
+    def test_low_difficulty(self):
+        s = self.session()
+        j = self.job("1", 0x5F5E1000)
+        s.vardiff.difficulty = 1e6
+        with self.assertRaises(StratumError) as e:
+            asyncio.run(s.submit("w", "1", "00000000", "5f5e1000", "00000000"))
+        self.assertEqual(e.exception.code, 23)
+        self.assertEqual(s.worker.rejected, 1)
+
+    def test_block_submitted_with_own_payout(self):
+        s = self.session()
+        j = self.job("1", 0x5F5E1000, target=(1 << 256) - 1)
+        nonce, _ = self.find_nonce(s, j, j.ntime, 1e-12)
+        self.assertTrue(asyncio.run(s.submit("w", "1", "00000000", "5f5e1000", nonce)))
+        self.assertEqual(len(self.rpc.submitted), 1)
+        self.assertIn(c.address_script(self.addr, "main").hex(), self.rpc.submitted[0])
+        self.assertEqual(self.stats.blocks[0]["status"], "pending")
+
+    def test_job_switch_correction(self):
+        """A share found on job 1 but labelled with job 2's id, with job 1's ntime, is credited."""
+        # A lower garbage threshold keeps the search for a fitting nonce short
+        saved = stratum.GARBAGE_DIFF
+        stratum.GARBAGE_DIFF = 1e-9
+        try:
+            s = self.session()
+            old = self.job("1", 0x5F5E1000)
+            new = self.job("2", 0x5F5E1078)
+            new.prev_hash = "11" * 32
+            for n in range(1 << 16):
+                nonce_le = n.to_bytes(4, "little")
+                on_old = s._check(old, bytes(4), old.ntime, nonce_le, old.version)[4]
+                on_new = s._check(new, bytes(4), old.ntime, nonce_le, new.version)[4]
+                if on_old >= 1e-9 > on_new:
+                    break
+            self.assertTrue(asyncio.run(s.submit("w", "2", "00000000", "5f5e1000", nonce_le[::-1].hex())))
+            self.assertEqual(s.worker.accepted, 1)
+            self.assertEqual(s.worker.rejected, 0)
+        finally:
+            stratum.GARBAGE_DIFF = saved
+
+
+if __name__ == "__main__":
+    unittest.main()

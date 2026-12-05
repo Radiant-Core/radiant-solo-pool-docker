@@ -1,0 +1,17 @@
+/* Pool page additions to the Radiant Core dashboard's style.css */
+.connect h2 { margin-top: 0; }
+.connect .muted { max-width: 720px; }
+.tiles .label + .mid { margin-top: 2px; }
+.peers td strong { display: block; }
+.peers .addr { display: block; max-width: 18rem; overflow: hidden; text-overflow: ellipsis; }
+.peers tr.offline td { color: var(--muted); }
+.peers .hash { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; }
+.status { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.status-ok { background: rgba(0, 242, 242, 0.14); color: var(--accent); }
+.status-sync { background: rgba(46, 196, 244, 0.14); color: var(--accent-2); }
+.status-wait { background: rgba(245, 196, 81, 0.14); color: var(--warn); }
+.status-bad { background: rgba(255, 123, 114, 0.14); color: var(--bad); }
+.blocks-note { padding: 10px 0 14px; }
+.setting input[type="text"] { font: inherit; width: 220px; color: var(--ink); background: var(--night); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.setting input[type="text"]:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 1px; }
+#problem { margin: 0; }
