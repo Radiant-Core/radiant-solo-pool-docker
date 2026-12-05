@@ -17,13 +17,24 @@ class History:
         self.path = path
         # {step start: {"net": network difficulty, "w": {worker: [work, accepted, rejected, best]}}}
         self.steps: dict[int, dict] = {}
+        # [start, end] of each run of the pool, so hashrate is shares over the time it ran
+        self.runs: list[list[float]] = []
         try:
             with open(path) as f:
-                self.steps = {int(k): v for k, v in json.load(f).items()}
+                data = json.load(f)
+            self.steps = {int(k): v for k, v in data.get("steps", {}).items()}
+            self.runs = data.get("runs", [])
         except FileNotFoundError:
             pass
-        except (ValueError, OSError) as e:
+        except (ValueError, OSError, AttributeError) as e:
             log.warning("Could not read %s (%s); starting with no history", path, e)
+        now = time.time()
+        self.runs.append([now, now])
+
+    def _covered(self, start: float, end: float) -> float:
+        """Seconds between start and end that the pool was running."""
+        self.runs[-1][1] = time.time()
+        return sum(max(0.0, min(end, b) - max(start, a)) for a, b in self.runs)
 
     def record(self, worker: str, assigned: float, actual: float, accepted: bool, net_diff: float | None):
         t = int(time.time()) // STEP * STEP
@@ -39,12 +50,16 @@ class History:
             w[2] += 1
 
     def save(self):
-        cutoff = time.time() - KEEP - STEP
+        now = time.time()
+        cutoff = now - KEEP - STEP
         self.steps = {t: s for t, s in self.steps.items() if t >= cutoff}
+        # A crash loses at most the time since the last save from the current run
+        self.runs[-1][1] = now
+        self.runs = [r for r in self.runs[:-1] if r[1] >= cutoff] + self.runs[-1:]
         tmp = self.path + ".tmp"
         try:
             with open(tmp, "w") as f:
-                json.dump(self.steps, f, separators=(",", ":"))
+                json.dump({"runs": self.runs, "steps": self.steps}, f, separators=(",", ":"))
             os.replace(tmp, self.path)
         except OSError as e:
             log.warning("Could not save %s: %s", self.path, e)
@@ -77,11 +92,11 @@ class History:
                 b["rejected"] += w[2]
                 if w[1] and (b["best"] is None or w[3] > b["best"]):
                     b["best"] = w[3]
-        now = time.time()
         out = []
         for b in buckets:
-            # The current bucket is only partly over: its hashrate is over the time so far
-            seconds = min(bucket, max(1.0, now - b["t"]))
+            # Hashrate over the part of the bucket the pool was running: the current bucket is
+            # still under way, and restarts leave gaps
+            seconds = max(1.0, self._covered(b["t"], b["t"] + bucket))
             out.append({
                 "t": b["t"],
                 "hashrate": {k: v * 2**32 / seconds for k, v in b["work"].items()},

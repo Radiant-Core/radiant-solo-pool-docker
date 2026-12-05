@@ -167,11 +167,15 @@
     const ticks = [];
     for (let e = lo; e <= lo + span; e++) ticks.push(10 ** e);
     const f = frame(fig, ticks, (v) => (Math.log10(v) - lo) / span, F.fmtDiff, 'Best share against the network difficulty');
-    const pts = net.map((v, i) => (v ? `${f.sx(i).toFixed(1)},${f.sy(v).toFixed(1)}` : null));
-    let run = [];
-    const flush = () => { if (run.length > 1) svgEl('path', { d: `M${run.join(' L')}`, fill: 'none', stroke: NETWORK, 'stroke-width': 2, 'stroke-dasharray': '6 4', 'stroke-linecap': 'round', opacity: 0.7 }, f.svg); run = []; };
-    pts.forEach((p) => { if (p) run.push(p); else flush(); });
-    flush();
+    // A step across each bucket's width, so even one bucket of data shows the line
+    const half = f.plot.w / f.n / 2;
+    let path = '';
+    net.forEach((v, i) => {
+      if (!v) return;
+      const y = f.sy(v).toFixed(1);
+      path += `${i && net[i - 1] ? 'L' : 'M'}${(f.sx(i) - half).toFixed(1)},${y} L${(f.sx(i) + half).toFixed(1)},${y} `;
+    });
+    if (path) svgEl('path', { d: path, fill: 'none', stroke: NETWORK, 'stroke-width': 2, 'stroke-dasharray': '6 4', opacity: 0.7 }, f.svg);
     const dots = best.map((v, i) => (v ? svgEl('circle', { cx: f.sx(i), cy: f.sy(v), r: 4, fill: '#00a888', stroke: SURFACE, 'stroke-width': 2 }, f.svg) : null));
     hover(fig, f, (i) => [
       ['#00a888', best[i] ? F.fmtDiff(best[i]) : 'no shares', 'best share'],
