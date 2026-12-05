@@ -45,6 +45,9 @@
     if (title) td.title = title;
     return td;
   }
+  // For pool-charts.js
+  window.poolFmt = { fmtInt, fmtHash, fmtDiff };
+
   function setPill(kind, text) { $('pill').className = `pill pill-${kind}`; $('pill').textContent = text; }
 
   async function getJson(path) {

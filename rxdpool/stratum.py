@@ -155,6 +155,8 @@ class Session:
         self.script = script
         self.worker = self.pool.stats.worker(name[:80], address)
         self.worker.software = self.software
+        if self.worker.connections == 0:
+            self.worker.active_since = time.time()
         self.worker.connections += 1
         # "d=512" in the password asks for a starting difficulty
         start = self.pool.settings.start_difficulty()
@@ -220,7 +222,7 @@ class Session:
         templates = self.pool.templates
         job = templates.job(job_id)
         if job is None:
-            self.pool.stats.share(self.worker, self.vardiff.difficulty, 0, False, 0)
+            self.pool.stats.share(self.worker, self.vardiff.difficulty, 0, False, 0, templates.current.network_diff if templates.current else None)
             raise StratumError(21, "Job not found (stale)")
 
         def version_for(j):
@@ -248,13 +250,13 @@ class Session:
         assigned = self.vardiff.difficulty
         is_block = value <= job.target
         if not is_block and share_diff < assigned * TOLERANCE:
-            self.pool.stats.share(self.worker, assigned, share_diff, False, job.height)
+            self.pool.stats.share(self.worker, assigned, share_diff, False, job.height, job.network_diff)
             if share_diff < GARBAGE_DIFF:
                 log.debug("Garbage hash from %s on job %s", self.worker.name, job_id)
             raise StratumError(23, f"Low difficulty share ({share_diff:.3g} < {assigned:.3g})")
 
         self.submitted.append(key)
-        self.pool.stats.share(self.worker, assigned, share_diff, True, job.height)
+        self.pool.stats.share(self.worker, assigned, share_diff, True, job.height, job.network_diff)
         if is_block:
             await self.pool.found_block(self, job, header, coinbase, h)
         changed = self.vardiff.record()

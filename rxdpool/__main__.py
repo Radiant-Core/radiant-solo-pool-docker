@@ -6,6 +6,7 @@ import signal
 
 from aiohttp import web
 
+from .history import History
 from .rpc import Rpc
 from .settings import Settings
 from .stats import Stats
@@ -33,6 +34,14 @@ async def watch_blocks(pool):
             await pool.stats.check_blocks(pool.rpc, height)
 
 
+async def save_often(pool):
+    """Worker totals and chart history, written every 5 minutes."""
+    while True:
+        await asyncio.sleep(300)
+        pool.stats.save()
+        pool.history.save()
+
+
 async def main():
     logging.basicConfig(level=env("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     data = env("DATA_DIR", "/data")
@@ -45,7 +54,8 @@ async def main():
     pool.network = network
     pool.rpc = Rpc(env("RPC_HOST", "127.0.0.1"), int(env("RPC_PORT", "7332")), env("RPC_USER", ""), env("RPC_PASS", ""))
     pool.settings = Settings(os.path.join(data, "settings.json"), float(env("START_DIFFICULTY", "256")))
-    pool.stats = Stats(os.path.join(data, "pool.json"))
+    pool.history = History(os.path.join(data, "history.json"))
+    pool.stats = Stats(os.path.join(data, "pool.json"), pool.history)
     pool.templates = Templates(pool.rpc, pool.settings, ntime_roll=int(env("NTIME_ROLL", "120")),
                                max_txs=int(env("MAX_TXS", "25000")))
     stratum_port = int(env("STRATUM_PORT", "54321"))
@@ -62,11 +72,13 @@ async def main():
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
-    tasks = [asyncio.create_task(t) for t in (pool.templates.run(), stratum.serve("0.0.0.0", stratum_port), watch_blocks(pool))]
+    tasks = [asyncio.create_task(t) for t in (pool.templates.run(), stratum.serve("0.0.0.0", stratum_port), watch_blocks(pool),
+                                              save_often(pool))]
     await stop.wait()
     for t in tasks:
         t.cancel()
     pool.stats.save()
+    pool.history.save()
     await pool.rpc.close()
     await runner.cleanup()
 

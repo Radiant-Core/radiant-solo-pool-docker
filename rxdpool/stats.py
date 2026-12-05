@@ -21,6 +21,7 @@ class Worker:
         self.best = 0.0
         self.last_share = 0.0
         self.first_seen = time.time()
+        self.active_since = time.time()  # start of the current run of connections
         self.connections = 0
         self.disconnected_at = 0.0
         self.window: deque = deque()  # (time, assigned difficulty) of accepted shares
@@ -28,15 +29,16 @@ class Worker:
     def hashrate(self, now: float) -> float:
         while self.window and self.window[0][0] < now - HASHRATE_WINDOW:
             self.window.popleft()
-        span = min(HASHRATE_WINDOW, now - self.first_seen)
+        span = min(HASHRATE_WINDOW, now - self.active_since)
         if span < 30 or not self.window:
             return 0.0
         return sum(d for _, d in self.window) * 2**32 / span
 
 
 class Stats:
-    def __init__(self, path: str):
+    def __init__(self, path: str, history=None):
         self.path = path
+        self.history = history
         self.workers: dict[str, Worker] = {}
         self.started = time.time()
         self.blocks: list[dict] = []
@@ -51,6 +53,13 @@ class Stats:
             self.blocks = data.get("blocks", [])
             self.best_since_block = data.get("best_since_block")
             self.best_ever = data.get("best_ever")
+            # Workers come back as offline, with their totals
+            for d in data.get("workers", []):
+                w = Worker(d["name"], d["address"])
+                w.software, w.accepted, w.rejected, w.best = d.get("software", ""), d.get("accepted", 0), d.get("rejected", 0), d.get("best", 0.0)
+                w.first_seen, w.last_share = d.get("firstSeen", w.first_seen), d.get("lastShare", 0.0)
+                w.disconnected_at = d.get("disconnectedAt") or d.get("savedAt") or time.time()
+                self.workers[w.name] = w
         except FileNotFoundError:
             pass
         except (ValueError, OSError) as e:
@@ -60,8 +69,13 @@ class Stats:
         tmp = self.path + ".tmp"
         try:
             with open(tmp, "w") as f:
+                now = time.time()
                 json.dump({"blocks": self.blocks, "best_since_block": self.best_since_block,
-                           "best_ever": self.best_ever}, f)
+                           "best_ever": self.best_ever, "workers": [{
+                               "name": w.name, "address": w.address, "software": w.software, "accepted": w.accepted,
+                               "rejected": w.rejected, "best": w.best, "firstSeen": w.first_seen, "lastShare": w.last_share,
+                               "disconnectedAt": w.disconnected_at or None, "savedAt": now,
+                           } for w in self.workers.values() if w.connections or now - w.disconnected_at < 7 * 86400]}, f)
             os.replace(tmp, self.path)
         except OSError as e:
             log.warning("Could not save %s: %s", self.path, e)
@@ -72,8 +86,10 @@ class Stats:
             w = self.workers[name] = Worker(name, address)
         return w
 
-    def share(self, w: Worker, assigned: float, actual: float, accepted: bool, height: int):
+    def share(self, w: Worker, assigned: float, actual: float, accepted: bool, height: int, net_diff: float | None = None):
         now = time.time()
+        if self.history is not None:
+            self.history.record(w.name, assigned, actual, accepted, net_diff)
         if not accepted:
             w.rejected += 1
             return

@@ -173,5 +173,25 @@ class Shares(unittest.TestCase):
             stratum.GARBAGE_DIFF = saved
 
 
+class HistoryTests(unittest.TestCase):
+    def test_series_and_reload(self):
+        from rxdpool.history import History
+        path = os.path.join(tempfile.mkdtemp(), "h.json")
+        h = History(path)
+        for i in range(7):  # seven workers: five named, two folded into Other
+            h.record(f"addr.w{i}", 100.0 * (i + 1), 500.0, True, 9e6)
+        h.record("addr.w0", 100.0, 3.0, False, 9e6)
+        h.save()
+        s = History(path).series("24h")
+        self.assertEqual(s["bucket"], 900)
+        self.assertEqual(len(s["buckets"]), 96)
+        self.assertEqual(s["workers"], ["addr.w6", "addr.w5", "addr.w4", "addr.w3", "addr.w2"])
+        last = s["buckets"][-1]
+        self.assertEqual((last["accepted"], last["rejected"]), (7, 1))
+        self.assertEqual(last["best"], 500.0)
+        self.assertEqual(last["net"], 9e6)
+        self.assertGreater(last["other"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

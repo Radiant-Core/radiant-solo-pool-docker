@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="pool.css">
   <script src="pool.js" defer></script>
+  <script src="pool-charts.js" defer></script>
 </head>
 <body>
   <header class="top">
@@ -65,6 +66,7 @@
 
     <nav class="tabs" role="tablist">
       <button role="tab" aria-selected="true" data-tab="workers">Workers</button>
+      <button role="tab" aria-selected="false" data-tab="charts">Charts</button>
       <button role="tab" aria-selected="false" data-tab="blocks">Blocks found</button>
       <button role="tab" aria-selected="false" data-tab="settings">Settings</button>
     </nav>
@@ -76,6 +78,33 @@
           <tbody id="worker-rows"><tr><td colspan="8" class="muted">No miners yet. Connect one with the details above.</td></tr></tbody>
         </table>
       </div>
+    </section>
+
+    <section class="card panel charts" id="tab-charts" hidden>
+      <div class="chart-bar">
+        <div class="seg" role="group" aria-label="Time range">
+          <button data-range="24h">24 hours</button><button data-range="7d">7 days</button>
+        </div>
+        <p class="muted small" id="charts-summary" aria-live="polite"></p>
+      </div>
+
+      <h2>Hashrate <span class="muted small" id="period-hash"></span></h2>
+      <p class="legend small" id="legend-hash"></p>
+      <div class="chart" id="chart-hash"></div>
+
+      <h2>Shares <span class="muted small" id="period-shares"></span></h2>
+      <p class="legend small" id="legend-shares"></p>
+      <div class="chart" id="chart-shares"></div>
+
+      <h2>Best share <span class="muted small" id="period-best"></span></h2>
+      <p class="legend small" id="legend-best"></p>
+      <div class="chart" id="chart-best"></div>
+
+      <p><button class="btn" id="charts-table-toggle">Show as table</button></p>
+      <div class="scroll" id="charts-table" hidden>
+        <table class="peers"><thead><tr id="chart-head"></tr></thead><tbody id="chart-rows"></tbody></table>
+      </div>
+      <p class="muted small chart-foot">Hashrate is worked out from the difficulty of the shares each worker sent. The best share chart has a log scale: each line up is ten times the difficulty, and a share reaching the dashed line is a block. Times are your local time; the last bar is the period still under way. History is kept for 7 days.</p>
     </section>
 
     <section class="card panel" id="tab-blocks" hidden>
