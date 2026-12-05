@@ -12,7 +12,7 @@ from . import consensus as c
 log = logging.getLogger("web")
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
-TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
+TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png",
          ".ttf": "font/ttf", ".txt": "text/plain"}
 SECURITY = {
     "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
@@ -66,7 +66,7 @@ class Web:
         if body is None:
             return web.Response(status=404, text="Not found", headers=SECURITY)
         ext = os.path.splitext(path if path != "/" else "/index.html")[1]
-        cache = "public, max-age=86400" if ext in (".ttf", ".svg") else "no-cache"
+        cache = "public, max-age=86400" if ext in (".ttf", ".svg", ".png") else "no-cache"
         return web.Response(body=body, content_type=TYPES.get(ext, "application/octet-stream"),
                             headers={**SECURITY, "Cache-Control": cache})
 

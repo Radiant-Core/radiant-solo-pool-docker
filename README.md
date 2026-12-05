@@ -53,4 +53,4 @@ python -m unittest discover -s tests          # needs aiohttp
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). The Inter font in `rxdpool/static/fonts` is under the SIL Open Font License; the Radiant symbol is from [Radiant-Core/Radiant-Logo](https://github.com/Radiant-Core/Radiant-Logo) (Apache-2.0).
+MIT, see [LICENSE](LICENSE). The Inter font in `rxdpool/static/fonts` is under the SIL Open Font License. The pool icon in `rxdpool/static/pool-icon.png` is Radiant Solo Pool artwork.
