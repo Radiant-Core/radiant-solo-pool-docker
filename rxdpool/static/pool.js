@@ -56,6 +56,16 @@
     return res.json();
   }
 
+  const shortWorker = (w) => (w.includes('.') ? w.slice(w.indexOf('.') + 1) : w);
+  // Confetti and a banner for a block this browser has not seen yet (celebrate.js)
+  const party = window.blockParty && window.blockParty({
+    key: 'radiant-solo-pool-seen-block',
+    colors: ['#00f2f2', '#2ec4f4', '#eef3fa', '#338ced', '#d28e05'],
+    describe: (found) => (found.length === 1
+      ? `Block ${fmtInt(found[0].height)} found by ${shortWorker(found[0].worker)} · ${fmtRxd(found[0].value)}`
+      : `${found.length} new blocks found, the latest at height ${fmtInt(found[0].height)}`),
+  });
+
   const STATUS = {
     pending: ['Confirming', 'sync'], mature: ['Mature', 'ok'], orphaned: ['Orphaned', 'bad'],
     stale: ['Stale', 'wait'], rejected: ['Rejected', 'bad'],
@@ -119,6 +129,8 @@
     });
     if (rows.length) $('worker-rows').replaceChildren(...rows);
 
+    // Only blocks on the chain are news; a stale or rejected one is not worth a party
+    if (party) party.check(s.blocks.filter((b) => b.status === 'pending' || b.status === 'mature'));
     const brows = s.blocks.map((b) => {
       const tr = document.createElement('tr');
       const [label, kind] = STATUS[b.status] || [b.status, 'wait'];
@@ -128,10 +140,16 @@
       tag.textContent = b.status === 'pending' ? `${label} ${b.confirmations}/100` : label;
       if (b.reason) tag.title = b.reason;
       st.append(tag);
+      if (party && party.isNew(b.hash)) {
+        const badge = document.createElement('span');
+        badge.className = 'new-badge';
+        badge.textContent = 'New';
+        st.append(badge);
+      }
       tr.append(
         cell(fmtInt(b.height), 'mono'),
         st,
-        cell(b.worker.includes('.') ? b.worker.slice(b.worker.indexOf('.') + 1) : b.worker, 'small', b.address),
+        cell(shortWorker(b.worker), 'small', b.address),
         cell(fmtRxd(b.value), 'num'),
         cell(b.hash, 'mono small hash', b.hash),
         cell(fmtAgo(b.time), 'num'),
