@@ -7,20 +7,22 @@ import re
 log = logging.getLogger("settings")
 
 NAME_RE = re.compile(r"^[A-Za-z0-9 ._-]{0,32}$")
-DEFAULTS = {"name": "", "startDifficulty": 256.0}
-# Difficulty 256 suits an IceRiver RX0 at once; vardiff brings a GPU down within minutes
+DEFAULTS = {"name": "", "startDifficulty": 256.0, "fixedDifficulty": False}
+# Difficulty 256 suits an IceRiver RX0 at once; vardiff brings a GPU down within minutes.
+# An RX0 mines best held at one difficulty, which fixedDifficulty does
 START_MIN, START_MAX = 0.001, 1e9
 
 
 class Settings:
-    def __init__(self, path: str, default_start: float):
+    def __init__(self, path: str, default_start: float, default_fixed: bool = False):
         self.path = path
-        self.values = dict(DEFAULTS, startDifficulty=default_start)
+        self.values = dict(DEFAULTS, startDifficulty=default_start, fixedDifficulty=default_fixed)
         try:
             with open(path) as f:
                 saved = json.load(f)
             if self.validate(saved) is None:
-                self.values.update({k: saved[k] for k in DEFAULTS})
+                # Files saved before fixedDifficulty existed keep the default
+                self.values.update({k: saved[k] for k in DEFAULTS if k in saved})
         except FileNotFoundError:
             pass
         except (ValueError, OSError) as e:
@@ -36,13 +38,16 @@ class Settings:
         d = v.get("startDifficulty")
         if not isinstance(d, (int, float)) or isinstance(d, bool) or not START_MIN <= d <= START_MAX:
             return f"The starting difficulty must be a number from {START_MIN:g} to {START_MAX:g}."
+        if not isinstance(v.get("fixedDifficulty", False), bool):
+            return "Fixed difficulty must be true or false."
         return None
 
     def save(self, v: dict) -> str | None:
         error = self.validate(v)
         if error:
             return error
-        values = {"name": v["name"].strip(), "startDifficulty": float(v["startDifficulty"])}
+        values = {"name": v["name"].strip(), "startDifficulty": float(v["startDifficulty"]),
+                  "fixedDifficulty": v.get("fixedDifficulty", False)}
         tmp = self.path + ".tmp"
         with open(tmp, "w") as f:
             json.dump(values, f)
@@ -56,3 +61,6 @@ class Settings:
 
     def start_difficulty(self) -> float:
         return self.values["startDifficulty"]
+
+    def fixed_difficulty(self) -> bool:
+        return self.values["fixedDifficulty"]

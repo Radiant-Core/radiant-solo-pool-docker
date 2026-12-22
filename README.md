@@ -24,7 +24,7 @@ docker run -d -p 54321:54321 -p 3000:3000 -v rxd-pool:/data \
   ghcr.io/radiant-core/radiant-solo-pool:1.0.0
 ```
 
-Point miners at `stratum+tcp://HOST:54321` with the username `RXD_ADDRESS.worker`. The password is ignored, except that `d=512` asks for a starting difficulty of 512.
+Point miners at `stratum+tcp://HOST:54321` with the username `RXD_ADDRESS.worker`. The password is ignored, except that `d=512` asks for a starting difficulty of 512 (with fixed difficulty on, the difficulty that miner is held at).
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -36,12 +36,13 @@ Point miners at `stratum+tcp://HOST:54321` with the username `RXD_ADDRESS.worker
 | `WEB_PORT` | `3000` | Port of the page |
 | `DATA_DIR` | `/data` | Where `pool.json` and `settings.json` are kept |
 | `START_DIFFICULTY` | `256` | Starting difficulty until one is set on the page |
+| `FIXED_DIFFICULTY` | `0` | `1` holds miners at the starting difficulty instead of vardiff, until set on the page |
 | `MIN_DIFFICULTY` | `0.001` | Lowest difficulty vardiff goes to |
 | `NTIME_ROLL` | `120` | Seconds between new jobs within a block, for new transactions and time |
 | `MAX_TXS` | `25000` | Most transactions in a job; the rest, and their fees, wait for the next block |
 | `TRUSTED_PROXY` | none | Where the proxy in front of the page connects from (host names, or `gateway` for the container's default gateway); only requests from it may change settings |
 
-The page has no login of its own. Run it behind one (umbrelOS puts its login in front of every app) or only on a network you trust. The Settings tab sets the name written into each block's coinbase (`/radiant-solo/NAME/`) and the starting difficulty; changes apply without a restart.
+The page has no login of its own. Run it behind one (umbrelOS puts its login in front of every app) or only on a network you trust. The Settings tab sets the name written into each block's coinbase (`/radiant-solo/NAME/`) the starting difficulty, and whether the difficulty stays fixed at that value (best for an IceRiver RX0); changes apply without a restart.
 
 ## Testing
 

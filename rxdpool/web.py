@@ -140,5 +140,6 @@ class Web:
             return self.json({"error": error}, 400)
         # The new name goes into the next job's coinbase
         self.pool.templates.refresh_soon()
+        await self.pool.stratum.apply_settings()
         return self.json({"ok": True})
 

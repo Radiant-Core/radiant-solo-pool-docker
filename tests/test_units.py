@@ -1,5 +1,6 @@
 """Unit tests: python -m unittest discover -s tests (needs aiohttp installed)."""
 import asyncio
+import json
 import os
 import sys
 import tempfile
@@ -9,6 +10,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from rxdpool import consensus as c  # noqa: E402
 from rxdpool.settings import Settings  # noqa: E402
+from rxdpool.vardiff import VarDiff  # noqa: E402
 from rxdpool.stats import Stats  # noqa: E402
 from rxdpool import stratum  # noqa: E402
 from rxdpool.stratum import Session, StratumError, StratumServer  # noqa: E402
@@ -114,6 +116,43 @@ class Shares(unittest.TestCase):
             if diff >= min_diff:
                 return nonce_le[::-1].hex(), diff
         raise AssertionError("no nonce")
+
+    def test_fixed_difficulty(self):
+        # Held: quick shares, a long silence and a low network difficulty all leave it alone
+        v = VarDiff(256, minimum=0.001, fixed=True)
+        for t in range(100):
+            self.assertIsNone(v.record(1000 + t * 0.1))
+        self.assertIsNone(v.idle_check(10 ** 6))
+        self.assertIsNone(v.cap(100))
+        self.assertEqual(v.difficulty, 256)
+        self.assertIsNotNone(VarDiff(256, minimum=0.001).cap(100))
+
+    def test_fixed_setting(self):
+        path = os.path.join(self.dir, "old.json")
+        with open(path, "w") as f:
+            json.dump({"name": "rig", "startDifficulty": 512.0}, f)  # saved before the option existed
+        loaded = Settings(path, 256.0)
+        self.assertEqual((loaded.start_difficulty(), loaded.fixed_difficulty()), (512.0, False))
+        self.assertIsNotNone(loaded.save({"name": "", "startDifficulty": 512, "fixedDifficulty": "yes"}))
+        self.assertIsNone(loaded.save({"name": "", "startDifficulty": 512, "fixedDifficulty": True}))
+        self.assertTrue(Settings(path, 256.0).fixed_difficulty())
+
+    def test_fixed_applies_to_connected_miners(self):
+        s = Session(self.pool, None, FakeWriter(), bytes.fromhex("00000001"))
+        asyncio.run(s.authorize(self.addr + ".rig", "x"))
+        s.vardiff.difficulty = 3.0  # where vardiff had taken it
+        self.pool.sessions.add(s)
+        self.settings.save({"name": "", "startDifficulty": 64, "fixedDifficulty": True})
+        asyncio.run(self.pool.apply_settings())
+        self.assertEqual((s.vardiff.difficulty, s.vardiff.fixed, s.worker.difficulty), (64, True, 64))
+        # a miner that asked for its own with d= is held at that
+        t = self.session()
+        self.pool.sessions.add(t)
+        asyncio.run(self.pool.apply_settings())
+        self.assertEqual(t.vardiff.difficulty, 1e-12)
+        self.settings.save({"name": "", "startDifficulty": 64, "fixedDifficulty": False})
+        asyncio.run(self.pool.apply_settings())
+        self.assertFalse(s.vardiff.fixed)
 
     def test_bad_address(self):
         s = Session(self.pool, None, FakeWriter(), b"\0\0\0\1")

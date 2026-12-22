@@ -130,11 +130,16 @@
           <input type="number" id="s-start" inputmode="decimal" step="any">
           <p class="muted small">What a newly connected miner starts at; the pool then aims for a share about every 20 seconds. 256 suits an IceRiver RX0. A miner can ask for its own with <code>d=</code> in the password.</p>
         </div>
+        <div class="setting">
+          <label for="s-fixed">Fixed difficulty</label>
+          <input type="checkbox" id="s-fixed">
+          <p class="muted small">Hold every miner at the starting difficulty (or its own <code>d=</code>) instead of adjusting it. An IceRiver RX0 mines best this way.</p>
+        </div>
         <div class="settings-actions">
           <button type="submit" class="primary" id="settings-save" disabled>Save</button>
           <p class="small" id="settings-msg" role="status"></p>
         </div>
-        <p class="muted small">Changes apply at once: the name from the next job, the difficulty to miners that connect afterwards.</p>
+        <p class="muted small">Changes apply at once: the name from the next job. With fixed difficulty on, the difficulty goes to every miner at once; otherwise to miners that connect afterwards.</p>
       </form>
     </section>
   </main>

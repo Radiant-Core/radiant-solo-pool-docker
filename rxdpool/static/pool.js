@@ -205,7 +205,8 @@
   const tag = (name) => (name.trim() ? `/radiant-solo/${name.trim()}/` : '/radiant-solo/');
   function changed() {
     $('tag-preview').textContent = tag($('s-name').value);
-    $('settings-save').disabled = !saved || ($('s-name').value.trim() === saved.name && Number($('s-start').value) === saved.startDifficulty);
+    $('settings-save').disabled = !saved || ($('s-name').value.trim() === saved.name && Number($('s-start').value) === saved.startDifficulty
+      && $('s-fixed').checked === saved.fixedDifficulty);
   }
   async function loadSettings() {
     try {
@@ -213,12 +214,13 @@
     } catch { $('settings-msg').textContent = 'The settings cannot be read right now.'; return; }
     $('s-name').value = saved.name;
     $('s-start').value = String(saved.startDifficulty);
+    $('s-fixed').checked = saved.fixedDifficulty;
     changed();
   }
   $('settings-form').addEventListener('input', () => { $('settings-msg').textContent = ''; changed(); });
   $('settings-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const values = { name: $('s-name').value.trim(), startDifficulty: Number($('s-start').value) };
+    const values = { name: $('s-name').value.trim(), startDifficulty: Number($('s-start').value), fixedDifficulty: $('s-fixed').checked };
     const msg = $('settings-msg');
     $('settings-save').disabled = true;
     let r;

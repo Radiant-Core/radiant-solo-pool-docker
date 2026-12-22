@@ -8,18 +8,22 @@ class VarDiff:
     def __init__(self, start: float, minimum: float = 1.0, maximum: float = 1e9, target: float = 20.0,
                  retarget_shares: int = 20, retarget_time: float = 180.0, up_step: float = 2.0,
                  down_step: float = 0.8, ema_alpha: float = 0.3, idle_after: float = 120.0,
-                 idle_drop: float = 0.5):
+                 idle_drop: float = 0.5, fixed: bool = False):
         self.min, self.max, self.target = minimum, maximum, target
         self.retarget_shares, self.retarget_time = retarget_shares, retarget_time
         self.up_step, self.down_step, self.ema_alpha = up_step, down_step, ema_alpha
         self.idle_after, self.idle_drop = idle_after, idle_drop
         self.difficulty = min(max(start, minimum), maximum)
+        # Held at the starting difficulty: no retargets, no idle drop, no cap
+        self.fixed = fixed
         self.shares: deque = deque(maxlen=120)
         self.ema: float | None = None
         self.last_retarget = time.time()
 
     def record(self, now: float | None = None) -> float | None:
         """A share at the current difficulty arrived. Returns the new difficulty, or None."""
+        if self.fixed:
+            return None
         now = now or time.time()
         if self.shares:
             delta = now - self.shares[-1]
@@ -38,6 +42,8 @@ class VarDiff:
 
     def idle_check(self, now: float | None = None) -> float | None:
         """No share for a long time: the difficulty is too high for this miner. Lower it."""
+        if self.fixed:
+            return None
         now = now or time.time()
         last = self.shares[-1] if self.shares else self.last_retarget
         if now - last > max(self.idle_after, 6 * self.target) and self.difficulty > self.min:
@@ -46,8 +52,15 @@ class VarDiff:
 
     def cap(self, network_diff: float) -> float | None:
         """A share above the network difficulty would be a block anyway; stay below it."""
-        if network_diff and self.difficulty > network_diff * 0.9:
+        if not self.fixed and network_diff and self.difficulty > network_diff * 0.9:
             return self._set(network_diff * 0.9, time.time(), force=True)
+        return None
+
+    def hold(self, value: float, fixed: bool) -> float | None:
+        """Settings changed: hold `value` if fixed, else let vardiff carry on from where it is."""
+        self.fixed = fixed
+        if fixed:
+            return self._set(value, time.time(), force=True)
         return None
 
     def _set(self, value: float, now: float, force: bool = False) -> float | None:

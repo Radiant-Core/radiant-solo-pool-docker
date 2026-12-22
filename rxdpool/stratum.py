@@ -37,6 +37,7 @@ class Session:
         self.script: bytes | None = None
         self.worker = None
         self.vardiff: VarDiff | None = None
+        self.requested: float | None = None  # difficulty asked for with d= in the password
         self.version_mask = 0
         self.software = ""
         self.submitted: deque = deque(maxlen=200)
@@ -164,10 +165,10 @@ class Session:
             k, _, v = part.partition("=")
             if k.strip() == "d":
                 try:
-                    start = float(v)
+                    start = self.requested = float(v)
                 except ValueError:
                     pass
-        self.vardiff = VarDiff(start, minimum=self.pool.min_difficulty)
+        self.vardiff = VarDiff(start, minimum=self.pool.min_difficulty, fixed=self.pool.settings.fixed_difficulty())
         log.info("%s authorised from %s (%s)", name, self.peer[0] if self.peer else "?", self.software or "unknown miner")
         return True
 
@@ -296,6 +297,19 @@ class StratumServer:
             if s.worker.connections == 0:
                 s.worker.disconnected_at = time.time()
             log.info("%s disconnected", s.worker.name)
+
+    async def apply_settings(self):
+        """Fixed difficulty, or its value, changed on the page: apply it to connected miners at once."""
+        fixed, start = self.settings.fixed_difficulty(), self.settings.start_difficulty()
+        for s in list(self.sessions):
+            if s.vardiff is None:
+                continue
+            changed = s.vardiff.hold(s.requested if s.requested is not None else start, fixed)
+            if changed:
+                try:
+                    await s.set_difficulty(changed)
+                except Exception:
+                    log.exception("Could not send the new difficulty")
 
     async def broadcast(self, job):
         await asyncio.gather(*(s.send_job(job) for s in list(self.sessions)), return_exceptions=True)
